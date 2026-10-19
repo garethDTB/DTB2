@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'hold_utils.dart';
 
 import 'services/api_service.dart';
 import 'auth_state.dart';
@@ -14,7 +16,10 @@ class WallDataPage extends StatefulWidget {
   State<WallDataPage> createState() => _WallDataPageState();
 }
 
-class _WallDataPageState extends State<WallDataPage> {
+class _WallDataPageState extends State<WallDataPage>
+    with WidgetsBindingObserver {
+  String _gradeMode = "french";
+  bool _checkingGradeMode = false;
   bool _loading = true;
   String? _error;
 
@@ -59,7 +64,54 @@ class _WallDataPageState extends State<WallDataPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _readGradeMode();
     _loadWallData();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _readGradeMode();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Recheck when this route becomes visible again after Settings.
+    _readGradeMode();
+  }
+
+  Future<void> _readGradeMode() async {
+    if (_checkingGradeMode) return;
+    _checkingGradeMode = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final mode = prefs.getString('gradeMode') ?? 'french';
+      if (mounted && mode != _gradeMode) {
+        setState(() => _gradeMode = mode);
+      }
+    } finally {
+      _checkingGradeMode = false;
+    }
+  }
+
+  String _displayGrade(String grade) =>
+      _gradeMode == 'vgrade' ? frenchToVGrade(grade.trim()) : grade.trim();
+
+  int _displayGradeIndex(String grade) {
+    if (_gradeMode != 'vgrade') return _gradeIndex(grade);
+    // Use the existing French order to place intermediate V-grade ranges.
+    for (var i = 0; i < _gradeOrder.length; i++) {
+      if (frenchToVGrade(_gradeOrder[i]) == grade) return i;
+    }
+    return 999;
   }
 
   Future<void> _loadWallData() async {
@@ -166,14 +218,16 @@ class _WallDataPageState extends State<WallDataPage> {
     final map = <String, int>{};
 
     for (final item in items) {
-      final grade = _problemGrade(item);
+      final grade = _displayGrade(_problemGrade(item));
       if (grade.isEmpty) continue;
       map[grade] = (map[grade] ?? 0) + 1;
     }
 
     final sorted = Map.fromEntries(
-      map.entries.toList()
-        ..sort((a, b) => _gradeIndex(a.key).compareTo(_gradeIndex(b.key))),
+      map.entries.toList()..sort(
+        (a, b) =>
+            _displayGradeIndex(a.key).compareTo(_displayGradeIndex(b.key)),
+      ),
     );
 
     return sorted;
@@ -203,7 +257,7 @@ class _WallDataPageState extends State<WallDataPage> {
       final currentProblem = currentProblems[name];
       if (currentProblem == null) continue;
 
-      final grade = _problemGrade(currentProblem);
+      final grade = _displayGrade(_problemGrade(currentProblem));
       if (grade.isEmpty) continue;
 
       countedProblems.add(name);
@@ -211,13 +265,19 @@ class _WallDataPageState extends State<WallDataPage> {
     }
 
     return Map.fromEntries(
-      map.entries.toList()
-        ..sort((a, b) => _gradeIndex(a.key).compareTo(_gradeIndex(b.key))),
+      map.entries.toList()..sort(
+        (a, b) =>
+            _displayGradeIndex(a.key).compareTo(_displayGradeIndex(b.key)),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    // Check the preference on subsequent rebuilds without reloading Azure data.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _readGradeMode();
+    });
     final auth = context.watch<AuthState>();
     final username = auth.username ?? "guest";
 
@@ -330,6 +390,7 @@ class _WallDataPageState extends State<WallDataPage> {
                 height: 260,
                 child: _WallGradeDistributionChart(
                   wallGradeDist: wallGradeDist,
+                  vGrades: _gradeMode == "vgrade",
                 ),
               ),
             ],
@@ -342,6 +403,7 @@ class _WallDataPageState extends State<WallDataPage> {
                 height: 260,
                 child: _MyCompletionByGradeChart(
                   wallGradeDist: wallGradeDist,
+                  vGrades: _gradeMode == "vgrade",
                   myGradeDist: myGradeDist,
                 ),
               ),
@@ -414,8 +476,12 @@ class _WallDataPageState extends State<WallDataPage> {
 
 class _WallGradeDistributionChart extends StatelessWidget {
   final Map<String, int> wallGradeDist;
+  final bool vGrades;
 
-  const _WallGradeDistributionChart({required this.wallGradeDist});
+  const _WallGradeDistributionChart({
+    required this.wallGradeDist,
+    required this.vGrades,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -484,12 +550,13 @@ class _WallGradeDistributionChart extends StatelessWidget {
 
                 final grade = grades[idx].toLowerCase();
 
-                final showLabel =
-                    grade == "4a" ||
-                    grade == "5a" ||
-                    grade == "6a" ||
-                    grade == "7a" ||
-                    grade == "8a";
+                final showLabel = vGrades
+                    ? (grade == "vb" || RegExp(r'^v\d+$').hasMatch(grade))
+                    : grade == "4a" ||
+                          grade == "5a" ||
+                          grade == "6a" ||
+                          grade == "7a" ||
+                          grade == "8a";
 
                 if (!showLabel) {
                   return const SizedBox.shrink();
@@ -528,10 +595,12 @@ class _WallGradeDistributionChart extends StatelessWidget {
 class _MyCompletionByGradeChart extends StatelessWidget {
   final Map<String, int> wallGradeDist;
   final Map<String, int> myGradeDist;
+  final bool vGrades;
 
   const _MyCompletionByGradeChart({
     required this.wallGradeDist,
     required this.myGradeDist,
+    required this.vGrades,
   });
 
   @override
@@ -598,12 +667,13 @@ class _MyCompletionByGradeChart extends StatelessWidget {
 
                 final grade = grades[idx].toLowerCase();
 
-                final showLabel =
-                    grade == "4a" ||
-                    grade == "5a" ||
-                    grade == "6a" ||
-                    grade == "7a" ||
-                    grade == "8a";
+                final showLabel = vGrades
+                    ? (grade == "vb" || RegExp(r'^v\d+$').hasMatch(grade))
+                    : grade == "4a" ||
+                          grade == "5a" ||
+                          grade == "6a" ||
+                          grade == "7a" ||
+                          grade == "8a";
 
                 if (!showLabel) {
                   return const SizedBox.shrink();

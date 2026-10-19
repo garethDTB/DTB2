@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-
 import 'package:shared_preferences/shared_preferences.dart';
-
 import 'services/api_service.dart';
-
 import 'services/wall_news_service.dart';
+import 'package:provider/provider.dart';
+import 'providers/problems_provider.dart';
+import 'hold_utils.dart';
 
 class WallNewsWidget extends StatefulWidget {
   final List<String> wallIds;
@@ -118,7 +118,7 @@ class _WallNewsWidgetState extends State<WallNewsWidget> {
           loading = false;
         });
 
-      final fresh = await service.load(widget.wallIds);
+      final fresh = await service.load(widget.wallIds, force: true);
 
       if (!mounted || !expanded) return;
 
@@ -200,6 +200,20 @@ class _WallNewsWidgetState extends State<WallNewsWidget> {
           previousVisit ??
               DateTime.now().toUtc().subtract(const Duration(days: 7)),
         );
+  }
+
+  String displayProblem(String name, String grade) {
+    final gradeMode = context.watch<ProblemsProvider>().gradeMode;
+
+    if (gradeMode != 'vgrade' || grade.isEmpty) return name;
+
+    final converted = frenchToVGrade(grade);
+
+    if (name.endsWith(grade)) {
+      return '${name.substring(0, name.length - grade.length)}$converted';
+    }
+
+    return name;
   }
 
   String age(dynamic value) {
@@ -424,7 +438,7 @@ class _WallNewsWidgetState extends State<WallNewsWidget> {
           runSpacing: 8,
 
           children: [
-            Chip(label: Text('${newRoutes.length} estimated new problems')),
+            Chip(label: Text('${newRoutes.length} new problems')),
 
             Chip(label: Text('${since.length} ascents')),
 
@@ -443,7 +457,7 @@ class _WallNewsWidgetState extends State<WallNewsWidget> {
                 (e) => line(
                   Icons.people_outline,
 
-                  '${e['user']} climbed ${e['problem']}',
+                  '${e['user']} climbed ${displayProblem('${e['problem']}', '${e['grade']}')}',
 
                   '${e['wall']} · ${age(e['date'])}',
 
@@ -466,7 +480,7 @@ class _WallNewsWidgetState extends State<WallNewsWidget> {
                 (e) => line(
                   e['flash'] == true ? Icons.bolt : Icons.check_circle_outline,
 
-                  '${e['user']} ${e['flash'] == true ? 'flashed' : 'climbed'} ${e['problem']}',
+                  '${e['user']} ${e['flash'] == true ? 'flashed' : 'climbed'} ${displayProblem('${e['problem']}', '${e['grade']}')}',
 
                   '${e['wall']} · ${age(e['date'])}',
 
@@ -506,7 +520,7 @@ class _WallNewsWidgetState extends State<WallNewsWidget> {
                 (e) => line(
                   e['flash'] == true ? Icons.bolt : Icons.check,
 
-                  '${e['user']} ${e['flash'] == true ? 'flashed' : 'climbed'} ${e['problem']}',
+                  '${e['user']} ${e['flash'] == true ? 'flashed' : 'climbed'} ${displayProblem('${e['problem']}', '${e['grade']}')}',
 
                   '${e['wall']} · ${age(e['date'])}',
 
@@ -529,7 +543,7 @@ class _WallNewsWidgetState extends State<WallNewsWidget> {
                 (r) => line(
                   Icons.emoji_events_outlined,
 
-                  '${(r['firstAscent'] as Map)['user']} · ${r['problem']}',
+                  '${(r['firstAscent'] as Map)['user']} · ${displayProblem('${r['problem']}', '${r['grade']}')}',
 
                   '${r['wall']} · ${age((r['firstAscent'] as Map)['date'])}',
 
@@ -584,7 +598,7 @@ class _WallNewsWidgetState extends State<WallNewsWidget> {
                 (r) => line(
                   Icons.fiber_new,
 
-                  '${r['problem']}',
+                  '${displayProblem('${r['problem']}', '${r['grade']}')}',
 
                   '${r['wall']} · ${age(r['estimatedDate'])}',
 
@@ -607,7 +621,7 @@ class _WallNewsWidgetState extends State<WallNewsWidget> {
                 (r) => line(
                   Icons.local_fire_department_outlined,
 
-                  '${r['problem']}',
+                  '${displayProblem('${r['problem']}', '${r['grade']}')}',
 
                   '${r['wall']} · ${recentCounts['${r['wall']}|${r['problem']}']} ascents',
 

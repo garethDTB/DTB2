@@ -42,6 +42,8 @@ class _WallSetupPageState extends State<WallSetupPage> {
   // This will eventually be read from Settings line 3.
   bool _isSymmetrical = false;
 
+  bool _testingLeds = false;
+
   bool _submitting = false;
 
   String _submitStatus = "";
@@ -139,6 +141,38 @@ class _WallSetupPageState extends State<WallSetupPage> {
             complete: _connectionsComplete,
             enabled: true,
             onTap: _openConnections,
+          ),
+
+          const SizedBox(height: 12),
+
+          // ============================================================
+          // TEST LEDS — independent of Connections setup
+          // ============================================================
+          Card(
+            elevation: 1,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: ListTile(
+              leading: const Icon(Icons.lightbulb_outline),
+              title: const Text(
+                "Test LEDs",
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                _testingLeds
+                    ? "Searching for your DTB board via Bluetooth..."
+                    : "Find the board via Bluetooth and illuminate all LEDs",
+              ),
+              trailing: _testingLeds
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.chevron_right),
+              onTap: _testingLeds ? null : _testLeds,
+            ),
           ),
 
           const SizedBox(height: 12),
@@ -877,6 +911,74 @@ class _WallSetupPageState extends State<WallSetupPage> {
         ],
       ),
     );
+  }
+
+  // ================================================================
+  // TEST LEDS — no Connections setup or Pi restart required
+  // ================================================================
+
+  Future<void> _testLeds() async {
+    if (_testingLeds) return;
+
+    setState(() => _testingLeds = true);
+
+    try {
+      await _bleService.sendMessage({
+        "type": "all_leds",
+        "wallId": widget.wallId,
+      }, boardName: "DTB Board ${widget.wallId}");
+
+      if (!mounted) return;
+
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text("LED Test Sent"),
+          content: const Text(
+            "The command to illuminate all LEDs has been sent. "
+            "Check that every LED on your board is working.",
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text("OK"),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      final retry = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text("DTB Board Not Found"),
+          content: Text(
+            "Could not connect to DTB Board ${widget.wallId} using Bluetooth.\n\n"
+            "Are you near enough to the board? Is the controller switched on? "
+            "Also check that Bluetooth is enabled on your phone.\n\n"
+            "Details: $e",
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text("Cancel"),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text("Try Again"),
+            ),
+          ],
+        ),
+      );
+
+      if (!mounted) return;
+      setState(() => _testingLeds = false);
+      if (retry == true) await _testLeds();
+      return;
+    } finally {
+      if (mounted) setState(() => _testingLeds = false);
+    }
   }
 
   // ================================================================
