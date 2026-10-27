@@ -675,9 +675,16 @@ class _MapSetupPageState extends State<MapSetupPage> {
 
                   const SizedBox(height: 4),
 
-                  Text(
-                    _statusMessage ?? "Tap the centre of the illuminated hold.",
-                    style: TextStyle(color: Colors.grey.shade700),
+                  SizedBox(
+                    height: 64,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: Text(
+                        _statusMessage ??
+                            "Tap the centre of the illuminated hold.",
+                        style: TextStyle(color: Colors.grey.shade700),
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 10),
 
@@ -833,8 +840,14 @@ class _MapSetupPageState extends State<MapSetupPage> {
                       Expanded(
                         child: OutlinedButton.icon(
                           onPressed: _noHold,
-                          icon: const Icon(Icons.block),
-                          label: const Text("Unused", maxLines: 1),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                          ),
+                          icon: const Icon(Icons.block, size: 18),
+                          label: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text("Unused", maxLines: 1),
+                          ),
                         ),
                       ),
 

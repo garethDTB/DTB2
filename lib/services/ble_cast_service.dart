@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:convert';
 
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
@@ -32,6 +33,10 @@ class BleCastService {
 
   static StreamSubscription<List<int>>? _notifySubscription;
 
+  // Used only by opt-in iOS chunked notifications.
+  static final Map<String, Map<int, String>> _iosChunks = {};
+  static final Map<String, int> _iosChunkTotals = {};
+
   static final StreamController<Map<String, dynamic>> _responseController =
       StreamController<Map<String, dynamic>>.broadcast();
 
@@ -46,7 +51,10 @@ class BleCastService {
   // ============================================================
 
   Future<void> sendTestMessage({required String boardName}) async {
-    await sendMessage({"type": "connection_check"}, boardName: boardName);
+    await sendMessage({
+      "type": "connection_check",
+      if (Platform.isIOS) "response_format": "chunks",
+    }, boardName: boardName);
   }
 
   Future<void> sendMessage(
@@ -123,7 +131,10 @@ class BleCastService {
   Future<void> requestConnectionStatus({required String boardName}) async {
     await startSetup(boardName: boardName);
 
-    await sendMessage({"type": "connection_check"}, boardName: boardName);
+    await sendMessage({
+      "type": "connection_check",
+      if (Platform.isIOS) "response_format": "chunks",
+    }, boardName: boardName);
   }
 
   // ============================================================
@@ -151,6 +162,7 @@ class BleCastService {
       "type": "wifi_setup",
       "ssid": ssid,
       "password": password,
+      if (Platform.isIOS) "response_format": "chunks",
     }, boardName: boardName);
 
     print("📡 wifi_setup write completed");
@@ -166,7 +178,10 @@ class BleCastService {
     // Make sure we are connected and notifications are active.
     await startSetup(boardName: boardName);
 
-    await sendMessage({"type": "restart_board"}, boardName: boardName);
+    await sendMessage({
+      "type": "restart_board",
+      if (Platform.isIOS) "response_format": "chunks",
+    }, boardName: boardName);
 
     print("🔄 Restart request sent");
   }
@@ -377,7 +392,48 @@ class BleCastService {
         final decoded = jsonDecode(text);
 
         if (decoded is Map<String, dynamic>) {
-          _responseController.add(decoded);
+          if (Platform.isIOS && decoded["type"] == "dtb_chunk") {
+            final id = decoded["id"]?.toString() ?? "";
+            final index = decoded["index"];
+            final total = decoded["total"];
+            final data = decoded["data"];
+            if (id.isEmpty ||
+                index is! int ||
+                total is! int ||
+                total < 1 ||
+                total > 200 ||
+                index < 0 ||
+                index >= total ||
+                data is! String) {
+              print("❌ Invalid BLE chunk header");
+              return;
+            }
+            // Keep only the current response; a new response has a new id.
+            if (!_iosChunks.containsKey(id)) {
+              _iosChunks.clear();
+              _iosChunkTotals.clear();
+              _iosChunks[id] = {};
+              _iosChunkTotals[id] = total;
+            }
+            if (_iosChunkTotals[id] != total) return;
+            _iosChunks[id]![index] = data;
+            if (_iosChunks[id]!.length == total) {
+              final bytes = <int>[];
+              for (var i = 0; i < total; i++) {
+                bytes.addAll(base64Decode(_iosChunks[id]![i]!));
+              }
+              _iosChunks.remove(id);
+              _iosChunkTotals.remove(id);
+              final complete = utf8.decode(bytes);
+              print("📥 Complete iOS BLE response: $complete");
+              final fullResponse = jsonDecode(complete);
+              if (fullResponse is Map<String, dynamic>) {
+                _responseController.add(fullResponse);
+              }
+            }
+          } else {
+            _responseController.add(decoded);
+          }
         }
       } catch (e) {
         print("❌ BLE response decode failed: $e");
@@ -415,6 +471,8 @@ class BleCastService {
     } catch (_) {}
 
     _notifySubscription = null;
+    _iosChunks.clear();
+    _iosChunkTotals.clear();
 
     _device = null;
     _writeChar = null;
@@ -434,6 +492,8 @@ class BleCastService {
     } catch (_) {}
 
     _notifySubscription = null;
+    _iosChunks.clear();
+    _iosChunkTotals.clear();
 
     try {
       await _device?.disconnect();

@@ -146,6 +146,34 @@ class _WallSetupPageState extends State<WallSetupPage> {
           const SizedBox(height: 12),
 
           // ============================================================
+          // BLUETOOTH PAIRING WARNING
+          // ============================================================
+          Card(
+            color: Colors.blue.shade50,
+            child: const Padding(
+              padding: EdgeInsets.all(12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.bluetooth, color: Colors.blue, size: 26),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      "Bluetooth Pairing\n\n"
+                      "If your phone asks you to pair "
+                      "during setup, select Cancel or Don't Pair.\n\n"
+                      "DTB uses Bluetooth without requiring pairing.",
+                      style: TextStyle(fontSize: 14),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
+          // ============================================================
           // TEST LEDS — independent of Connections setup
           // ============================================================
           Card(

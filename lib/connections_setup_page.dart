@@ -15,7 +15,7 @@ class ConnectionsSetupPage extends StatefulWidget {
 
 class _ConnectionsSetupPageState extends State<ConnectionsSetupPage> {
   final BleCastService _bleService = BleCastService();
-
+  final ScrollController _scrollController = ScrollController();
   final TextEditingController _ssidController = TextEditingController();
 
   final TextEditingController _passwordController = TextEditingController();
@@ -75,6 +75,7 @@ class _ConnectionsSetupPageState extends State<ConnectionsSetupPage> {
     _responseSubscription?.cancel();
     _ssidController.dispose();
     _passwordController.dispose();
+    _scrollController.dispose();
 
     // Do NOT call endSetup() here.
     //
@@ -547,6 +548,7 @@ class _ConnectionsSetupPageState extends State<ConnectionsSetupPage> {
     return Scaffold(
       appBar: AppBar(title: const Text("Connections")),
       body: ListView(
+        controller: _scrollController,
         padding: const EdgeInsets.all(16),
         children: [
           Text(
@@ -814,6 +816,14 @@ class _ConnectionsSetupPageState extends State<ConnectionsSetupPage> {
                       ? () {
                           setState(() {
                             _showInternetStage = false;
+                          });
+
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (!mounted) return;
+
+                            if (_scrollController.hasClients) {
+                              _scrollController.jumpTo(0);
+                            }
                           });
                         }
                       : null,

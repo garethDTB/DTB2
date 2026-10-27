@@ -34,6 +34,11 @@
 	<string>This app uses Bluetooth to connect to nearby DTB climbing boards.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>This app uses Bluetooth to connect to nearby DTB climbing boards.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>DTB needs access to your camera to photograph your climbing wall.</string>
+
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>DTB needs access to your photo library to select a picture of your climbing wall.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

@@ -36,7 +36,7 @@ class _MirrorSetupPageState extends State<MirrorSetupPage> {
 
   final List<String> _reviewHolds = [];
   final Set<String> _confirmedHolds = {};
-
+  final Set<String> _needsReview = {};
   final List<String> _unusedHolds = [];
 
   int _currentIndex = 0;
@@ -258,34 +258,46 @@ class _MirrorSetupPageState extends State<MirrorSetupPage> {
         .where((entry) => entry.value.dx >= 0 && entry.value.dy >= 0)
         .toList();
 
+    // Start with a clean, consistent set of suggestions.
+    _mirrorDic.clear();
+
+    // Every mapped hold initially mirrors itself.
+    for (final hold in realHolds) {
+      _mirrorDic[hold.key] = hold.key;
+    }
+
+    // Suggest pairs without allowing two holds to claim
+    // the same mirror.
+    final assigned = <String>{};
+
     for (final hold in _reviewHolds) {
-      final current = _mappedPositions[hold];
+      if (assigned.contains(hold)) continue;
 
-      if (current == null) continue;
-
+      final current = _mappedPositions[hold]!;
       final ideal = Offset(baseWidth - current.dx, current.dy);
 
       String? nearestHold;
       double nearestDistance = double.infinity;
 
       for (final candidate in realHolds) {
+        if (assigned.contains(candidate.key)) continue;
+
         final dx = candidate.value.dx - ideal.dx;
-
         final dy = candidate.value.dy - ideal.dy;
-
-        final distance = sqrt((dx * dx) + (dy * dy));
+        final distance = sqrt(dx * dx + dy * dy);
 
         if (distance < nearestDistance) {
           nearestDistance = distance;
-
           nearestHold = candidate.key;
         }
       }
 
       if (nearestHold != null) {
         _mirrorDic[hold] = nearestHold;
-
         _mirrorDic[nearestHold] = hold;
+
+        assigned.add(hold);
+        assigned.add(nearestHold);
       }
     }
   }
@@ -475,23 +487,65 @@ class _MirrorSetupPageState extends State<MirrorSetupPage> {
   // ============================================================
 
   Future<void> _confirmPair() async {
-    if (_selectedMirror == null) {
-      return;
-    }
+    if (_selectedMirror == null || _saving) return;
 
     final current = _currentHold;
-
     final selected = _selectedMirror!;
 
-    _mirrorDic[current] = selected;
+    // Find every hold whose relationship will be displaced.
+    final displaced = <String>{};
 
+    for (final entry in _mirrorDic.entries) {
+      if (entry.key != current &&
+          entry.key != selected &&
+          (entry.value == current || entry.value == selected)) {
+        displaced.add(entry.key);
+      }
+    }
+
+    final oldCurrent = _mirrorDic[current];
+    final oldSelected = _mirrorDic[selected];
+
+    if (oldCurrent != null && oldCurrent != current && oldCurrent != selected) {
+      displaced.add(oldCurrent);
+    }
+
+    if (oldSelected != null &&
+        oldSelected != current &&
+        oldSelected != selected) {
+      displaced.add(oldSelected);
+    }
+
+    // Displaced holds temporarily mirror themselves.
+    // They must be checked again.
+    for (final hold in displaced) {
+      _mirrorDic[hold] = hold;
+      _confirmedHolds.remove(hold);
+      _needsReview.add(hold);
+    }
+
+    // Save the newly confirmed reciprocal pair.
+    // This also supports a hold mirroring itself.
+    _mirrorDic[current] = selected;
     _mirrorDic[selected] = current;
 
     _confirmedHolds.add(current);
-
     _confirmedHolds.add(selected);
 
+    _needsReview.remove(current);
+    _needsReview.remove(selected);
+
+    // Add displaced holds to the remaining review queue,
+    // unless they are already waiting to be reviewed.
+    for (final hold in displaced) {
+      if (!_reviewHolds.skip(_currentIndex + 1).contains(hold)) {
+        _reviewHolds.add(hold);
+      }
+    }
+
     await _saveMirrorDic();
+
+    if (!mounted) return;
 
     if (_currentIndex >= _reviewHolds.length - 1) {
       await _finishMirrorSetup();
@@ -500,7 +554,6 @@ class _MirrorSetupPageState extends State<MirrorSetupPage> {
 
     setState(() {
       _currentIndex++;
-
       _selectedMirror = _mirrorDic[_currentHold];
     });
 
@@ -706,6 +759,12 @@ class _MirrorSetupPageState extends State<MirrorSetupPage> {
     // ----------------------------------------------------------
 
     final problemHolds = _findMirrorProblems();
+
+    for (final hold in _needsReview) {
+      if (!problemHolds.contains(hold)) {
+        problemHolds.add(hold);
+      }
+    }
 
     if (problemHolds.isNotEmpty) {
       if (!mounted) return;
