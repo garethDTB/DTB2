@@ -923,11 +923,8 @@ class _WallLogPageState extends State<WallLogPage>
 
       // here we take the first line that contains commas and no "hold"
 
-      final superuserLine = lines.firstWhere(
-        (line) => line.contains(",") && !line.contains("hold"),
-
-        orElse: () => "",
-      );
+      // Superusers are always on line 17 of the Settings file
+      final superuserLine = lines.length > 16 ? lines[16] : "";
 
       if (superuserLine.isEmpty) return [];
 
@@ -1189,7 +1186,13 @@ class _WallLogPageState extends State<WallLogPage>
     // ✅ keep old entries, only update this wall
 
     final superusers = await _loadSuperusers(wall);
-
+    // 🔍 DEBUG: Show which superusers were found
+    debugPrint("======================================");
+    debugPrint("🔐 WALL: $wall");
+    debugPrint("🔐 SUPERUSERS FOUND: $superusers");
+    debugPrint("🔐 CURRENT USER: ${auth.username}");
+    debugPrint("🔐 IS WALL SUPERUSER: ${superusers.contains(auth.username)}");
+    debugPrint("======================================");
     setState(() {
       _wallSuperusers[wall] = superusers;
     });
